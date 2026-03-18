@@ -42,8 +42,11 @@ backend/tests/fixtures/output/
 
 # Logs
 *.log
-logs/
+logs/*.log
 !logs/.gitkeep
 
 # PIDs (runtime server process IDs)
 pids/*.pid
+
+# Claude Code internal config
+.claude/

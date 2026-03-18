@@ -39,4 +39,7 @@ NEXT SESSION SHOULD:
 - Begin implementing CORE-001: Wall surface detection using SAM 2
 
 KNOWN ISSUES:
-- None yet — this is the initial scaffolding session.
+- feature_list.json summary field claims "total_features": 52, but the actual feature count is 61
+  (10+14+7+5+6+4+5+2+3+2+3=61). The summary is wrong. DO NOT modify the file — it is a contract.
+  Future agents should use the actual count of 61 features when reporting progress.
+- .env.local already contains a real HF_TOKEN (do not overwrite it).
