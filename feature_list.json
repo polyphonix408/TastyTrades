@@ -1,0 +1,851 @@
+{
+  "project": "PatternMockup — Wallpaper Room Visualizer",
+  "description": "A RoomVo-style wallpaper mockup tool that lets users upload a photo of their room, detects walls automatically, and composites wallpaper patterns onto those walls with realistic perspective, lighting, and shadow preservation. Built as a web app (Next.js + Python backend) targeting Shopify integration.",
+  "version": "0.1.0",
+  "last_updated": "2026-03-11",
+  "tech_stack": {
+    "frontend": "Next.js 14 / React / TypeScript / Tailwind CSS",
+    "backend": "Python (FastAPI) for CV pipeline, Node.js for Shopify integration",
+    "cv_libraries": ["OpenCV", "Segment Anything Model (SAM 2)", "DepthAnything V2", "PyTorch"],
+    "infrastructure": "Vercel (frontend) + GPU-enabled serverless (Replicate/Modal/RunPod) for CV inference",
+    "storage": "S3-compatible blob storage for user photos and processed results"
+  },
+  "features": [
+    {
+      "id": "CORE-001",
+      "category": "core-cv",
+      "description": "Wall surface detection — automatically identify and segment all visible wall surfaces in a user-uploaded room photo using SAM 2",
+      "steps": [
+        "Upload a room photo with 2–3 visible walls",
+        "Run wall segmentation pipeline",
+        "Verify each wall is detected as a separate mask",
+        "Verify non-wall surfaces (floor, ceiling, furniture) are excluded",
+        "Verify masks have clean edges around objects like lamps, shelves, and window frames"
+      ],
+      "priority": "P0",
+      "passes": false
+    },
+    {
+      "id": "CORE-002",
+      "category": "core-cv",
+      "description": "Multi-wall discrimination — distinguish between individual walls (left wall, center wall, right wall) so users can apply different patterns to each",
+      "steps": [
+        "Upload a corner-view room photo showing 2+ walls",
+        "Verify each wall is returned as a separately labeled mask",
+        "Verify the user can select Wall A vs Wall B independently",
+        "Test with rooms that have 1, 2, and 3 visible walls"
+      ],
+      "priority": "P0",
+      "passes": false
+    },
+    {
+      "id": "CORE-003",
+      "category": "core-cv",
+      "description": "Perspective plane estimation — compute the 3D plane and homography matrix for each detected wall so patterns tile correctly in perspective",
+      "steps": [
+        "Detect wall boundaries and corner points",
+        "Estimate vanishing points from wall edges",
+        "Compute a homography matrix mapping a flat rectangle to the wall quadrilateral",
+        "Verify that a grid pattern warped onto the wall converges correctly at vanishing points",
+        "Test with angled walls, straight-on walls, and corner views"
+      ],
+      "priority": "P0",
+      "passes": false
+    },
+    {
+      "id": "CORE-004",
+      "category": "core-cv",
+      "description": "Pattern tiling engine — take a single wallpaper repeat tile and generate a seamlessly tiled texture at the correct real-world scale before perspective warping",
+      "steps": [
+        "Input a wallpaper pattern image (e.g., 24×24 inch repeat)",
+        "Specify wall real-world dimensions or use estimated scale",
+        "Generate a tiled texture that covers the entire wall area",
+        "Verify seamless tiling with no visible seams at repeat boundaries",
+        "Test with straight-match, half-drop, and random-match repeat types"
+      ],
+      "priority": "P0",
+      "passes": false
+    },
+    {
+      "id": "CORE-005",
+      "category": "core-cv",
+      "description": "Perspective warp and composite — warp the tiled pattern into the wall's perspective and composite it onto the original photo",
+      "steps": [
+        "Apply homography warp to the tiled texture using cv2.warpPerspective",
+        "Mask the warped texture to the wall segmentation boundary",
+        "Composite using alpha blending within the mask region",
+        "Verify the pattern aligns with wall edges and does not bleed onto furniture or trim",
+        "Verify the result looks geometrically correct from the camera's viewpoint"
+      ],
+      "priority": "P0",
+      "passes": false
+    },
+    {
+      "id": "CORE-006",
+      "category": "core-cv",
+      "description": "Lighting and shadow preservation — retain original room lighting, shadows, and ambient occlusion so the composited wallpaper looks photorealistic",
+      "steps": [
+        "Extract a luminance/shading layer from the original wall region",
+        "Apply the shading layer on top of the warped wallpaper using multiply or soft-light blending",
+        "Verify that shadows cast by furniture, lamps, and window frames appear on the wallpaper",
+        "Verify ambient light gradients (bright near windows, darker in corners) are preserved",
+        "Compare result against original photo — lighting character should feel identical"
+      ],
+      "priority": "P0",
+      "passes": false
+    },
+    {
+      "id": "CORE-007",
+      "category": "core-cv",
+      "description": "Object occlusion handling — furniture, fixtures, and trim in front of walls should correctly occlude the wallpaper behind them",
+      "steps": [
+        "Upload a photo with furniture partially covering a wall (e.g., a sofa against a wall)",
+        "Apply wallpaper to that wall",
+        "Verify the sofa appears in front of the wallpaper, not behind or blended into it",
+        "Test with lamps, shelves, picture frames, curtains, and light switches",
+        "Verify clean edges around occluding objects with no halo artifacts"
+      ],
+      "priority": "P0",
+      "passes": false
+    },
+    {
+      "id": "CORE-008",
+      "category": "core-cv",
+      "description": "Depth-aware layering — use monocular depth estimation (DepthAnything V2) to improve occlusion ordering between walls and foreground objects",
+      "steps": [
+        "Run depth estimation on the uploaded room photo",
+        "Use depth map to refine segmentation masks — objects closer than the wall plane should occlude",
+        "Verify improved edge quality around furniture that is close to the wall",
+        "Test with tricky cases: open shelving, bar stools, pendant lights"
+      ],
+      "priority": "P1",
+      "passes": false
+    },
+    {
+      "id": "CORE-009",
+      "category": "core-cv",
+      "description": "Scale calibration — estimate real-world wall dimensions so wallpaper pattern scale matches reality",
+      "steps": [
+        "Use known object sizes (standard door = 80×36 inches) as reference anchors",
+        "Alternatively, allow the user to input a reference measurement",
+        "Calculate pixels-per-inch for the wall plane",
+        "Apply a 24-inch-repeat wallpaper and verify it appears at the correct real-world scale",
+        "Test with close-up photos vs wide-angle photos"
+      ],
+      "priority": "P1",
+      "passes": false
+    },
+    {
+      "id": "CORE-010",
+      "category": "core-cv",
+      "description": "Texture and surface grain simulation — add subtle paper/vinyl texture to the composited wallpaper so it does not look digitally flat",
+      "steps": [
+        "Apply a noise or grain overlay that matches the original wall surface texture",
+        "Adjust intensity so it is subtle but visible at full resolution",
+        "Verify the wallpaper no longer looks like a flat digital overlay",
+        "Test with matte, satin, and textured wallpaper types"
+      ],
+      "priority": "P2",
+      "passes": false
+    },
+    {
+      "id": "UI-001",
+      "category": "user-interface",
+      "description": "Photo upload — user can upload a room photo from their device or take one with their camera",
+      "steps": [
+        "Click upload button and select a JPG/PNG from device",
+        "Verify the image loads and displays in the editor canvas",
+        "Test drag-and-drop upload",
+        "Test mobile camera capture (input accept='image/*' capture)",
+        "Verify images are resized to processing resolution (max 2048px) on upload"
+      ],
+      "priority": "P0",
+      "passes": false
+    },
+    {
+      "id": "UI-002",
+      "category": "user-interface",
+      "description": "Demo room gallery — offer pre-loaded room photos for users who do not want to upload their own",
+      "steps": [
+        "Display a gallery of 6–10 curated room photos (bedroom, living room, nursery, office, etc.)",
+        "Click a demo room to load it into the editor",
+        "Verify walls are pre-segmented for demo rooms to speed up the experience",
+        "Verify demo rooms represent diverse room types and lighting conditions"
+      ],
+      "priority": "P1",
+      "passes": false
+    },
+    {
+      "id": "UI-003",
+      "category": "user-interface",
+      "description": "Wall selection — after segmentation, user can tap/click individual walls to select which ones to apply wallpaper to",
+      "steps": [
+        "After photo upload and wall detection, walls are highlighted with colored overlays",
+        "Click a wall to toggle it selected (highlighted) or deselected",
+        "Apply wallpaper only to selected walls",
+        "Verify unselected walls retain their original appearance",
+        "Test selecting all walls, one wall, and then deselecting all"
+      ],
+      "priority": "P0",
+      "passes": false
+    },
+    {
+      "id": "UI-004",
+      "category": "user-interface",
+      "description": "Wallpaper catalog browser — display available wallpaper patterns in a scrollable sidebar/panel with search and filtering",
+      "steps": [
+        "Show wallpaper thumbnails in a left-side panel",
+        "Implement search by name or keyword",
+        "Implement filter by color, style, and collection",
+        "Click a wallpaper thumbnail to immediately preview it on selected walls",
+        "Verify the catalog loads quickly with lazy-loaded thumbnails"
+      ],
+      "priority": "P0",
+      "passes": false
+    },
+    {
+      "id": "UI-005",
+      "category": "user-interface",
+      "description": "Real-time wallpaper preview — clicking a wallpaper pattern instantly shows it applied to the selected walls without a full-page reload",
+      "steps": [
+        "Select a wall and click a wallpaper from the catalog",
+        "Verify the wallpaper appears on the wall within 2 seconds (cached) or 5 seconds (first load)",
+        "Switch between different wallpapers rapidly — verify each swap is smooth",
+        "Verify the previously applied wallpaper is fully replaced, no ghosting"
+      ],
+      "priority": "P0",
+      "passes": false
+    },
+    {
+      "id": "UI-006",
+      "category": "user-interface",
+      "description": "Feature wall mode — apply wallpaper to only one wall (accent/feature wall) while leaving others untouched",
+      "steps": [
+        "Select only one wall out of multiple detected walls",
+        "Apply a bold wallpaper pattern",
+        "Verify only the selected wall changes; other walls remain as-is",
+        "Verify the visual contrast between papered and un-papered walls looks natural"
+      ],
+      "priority": "P1",
+      "passes": false
+    },
+    {
+      "id": "UI-007",
+      "category": "user-interface",
+      "description": "Zoom and pan — user can zoom into the result image and pan around to inspect detail",
+      "steps": [
+        "Pinch-to-zoom on mobile, scroll-wheel on desktop",
+        "Pan by dragging when zoomed in",
+        "Verify pattern detail is visible when zoomed to 200%+",
+        "Verify zoom controls do not conflict with wall selection"
+      ],
+      "priority": "P1",
+      "passes": false
+    },
+    {
+      "id": "UI-008",
+      "category": "user-interface",
+      "description": "Before/after comparison slider — a draggable slider to compare original room vs wallpapered room",
+      "steps": [
+        "After applying wallpaper, a vertical slider appears over the image",
+        "Drag left/right to reveal original photo on one side and wallpapered result on the other",
+        "Verify slider works on both desktop and mobile touch",
+        "Verify the comparison is pixel-aligned with no offset between the two images"
+      ],
+      "priority": "P1",
+      "passes": false
+    },
+    {
+      "id": "UI-009",
+      "category": "user-interface",
+      "description": "Download/share result — user can download the wallpapered room image or share it",
+      "steps": [
+        "Click a 'Download' button to save the result as a high-res JPG/PNG",
+        "Verify downloaded image resolution matches the original upload",
+        "Test share via native Web Share API on mobile",
+        "Verify a 'Share' link copies a shareable URL to clipboard on desktop"
+      ],
+      "priority": "P1",
+      "passes": false
+    },
+    {
+      "id": "UI-010",
+      "category": "user-interface",
+      "description": "Manual mask refinement — user can paint/erase the wall mask to correct segmentation errors",
+      "steps": [
+        "Provide a brush tool to add areas to the wall mask",
+        "Provide an eraser tool to remove areas from the wall mask",
+        "Adjust brush size with a slider",
+        "Verify edits are reflected in the wallpaper composite in near real-time",
+        "Test correcting a segmentation error where a window was included in the wall mask"
+      ],
+      "priority": "P2",
+      "passes": false
+    },
+    {
+      "id": "UI-011",
+      "category": "user-interface",
+      "description": "Pattern offset/rotation control — user can shift the wallpaper alignment horizontally and vertically, and rotate slightly",
+      "steps": [
+        "Provide horizontal and vertical offset sliders",
+        "Shifting the pattern moves its tiling origin on the wall",
+        "Provide a rotation control (±5 degrees) for slight adjustments",
+        "Verify changes render in real-time on the canvas",
+        "Test resetting to default alignment"
+      ],
+      "priority": "P2",
+      "passes": false
+    },
+    {
+      "id": "UI-012",
+      "category": "user-interface",
+      "description": "Pattern scale override — user can manually adjust the wallpaper scale (bigger/smaller) if auto-calibration is off",
+      "steps": [
+        "Provide a scale slider (50%–200% of auto-detected scale)",
+        "Increasing scale makes the pattern repeat larger on the wall",
+        "Verify the pattern remains seamlessly tiled at all scale values",
+        "Verify the perspective correction still looks correct at different scales"
+      ],
+      "priority": "P2",
+      "passes": false
+    },
+    {
+      "id": "UI-013",
+      "category": "user-interface",
+      "description": "Responsive design — the visualizer works on desktop, tablet, and mobile screen sizes",
+      "steps": [
+        "Test at 1440px, 1024px, 768px, and 375px viewport widths",
+        "Verify the catalog panel collapses to a bottom sheet on mobile",
+        "Verify touch interactions (wall selection, zoom, pan) work on mobile",
+        "Verify no horizontal scrolling or layout overflow on any breakpoint"
+      ],
+      "priority": "P1",
+      "passes": false
+    },
+    {
+      "id": "UI-014",
+      "category": "user-interface",
+      "description": "Loading and progress states — show clear feedback while the CV pipeline processes an image",
+      "steps": [
+        "After photo upload, show a progress spinner with 'Detecting walls...' message",
+        "After selecting a wallpaper, show 'Applying pattern...' state",
+        "Verify no blank screens or frozen states during processing",
+        "Verify the user can cancel a long-running operation"
+      ],
+      "priority": "P1",
+      "passes": false
+    },
+    {
+      "id": "PIPE-001",
+      "category": "pipeline-backend",
+      "description": "Image preprocessing — resize, normalize, and validate uploaded photos before CV processing",
+      "steps": [
+        "Accept JPG, PNG, and HEIC formats",
+        "Auto-rotate based on EXIF orientation data",
+        "Resize to max 2048px on longest edge while preserving aspect ratio",
+        "Reject images smaller than 480px or larger than 30MB",
+        "Strip EXIF data from output images for privacy"
+      ],
+      "priority": "P0",
+      "passes": false
+    },
+    {
+      "id": "PIPE-002",
+      "category": "pipeline-backend",
+      "description": "SAM 2 inference endpoint — expose a GPU-accelerated API endpoint for wall segmentation using SAM 2",
+      "steps": [
+        "Deploy SAM 2 model on a GPU-enabled serverless platform (Replicate, Modal, or RunPod)",
+        "Expose a POST /api/segment endpoint that accepts an image and returns wall masks",
+        "Verify inference completes within 3 seconds for a 2048px image",
+        "Verify masks are returned as PNG alpha channels or RLE-encoded polygons",
+        "Test with 10 diverse room photos and verify >90% wall detection accuracy"
+      ],
+      "priority": "P0",
+      "passes": false
+    },
+    {
+      "id": "PIPE-003",
+      "category": "pipeline-backend",
+      "description": "Depth estimation endpoint — run DepthAnything V2 to produce a monocular depth map for occlusion refinement",
+      "steps": [
+        "Deploy DepthAnything V2 on GPU serverless",
+        "Expose a POST /api/depth endpoint that accepts an image and returns a depth map",
+        "Verify depth map resolution matches input image resolution",
+        "Verify inference completes within 2 seconds",
+        "Verify depth gradients correctly separate walls from foreground objects"
+      ],
+      "priority": "P1",
+      "passes": false
+    },
+    {
+      "id": "PIPE-004",
+      "category": "pipeline-backend",
+      "description": "Composite rendering endpoint — given wall masks, homography, and a pattern tile, produce the final composited image",
+      "steps": [
+        "Expose a POST /api/composite endpoint accepting masks, pattern image, and homography data",
+        "Return a full-resolution composited JPEG within 2 seconds",
+        "Verify the endpoint handles multiple walls with different patterns in one request",
+        "Verify output quality: no JPEG artifacts at seams, proper alpha blending"
+      ],
+      "priority": "P0",
+      "passes": false
+    },
+    {
+      "id": "PIPE-005",
+      "category": "pipeline-backend",
+      "description": "Result caching — cache segmentation results and depth maps so switching wallpapers is instant",
+      "steps": [
+        "After first segmentation, cache wall masks and homography data keyed by image hash",
+        "Switching wallpaper patterns should only re-run the composite step, not re-segment",
+        "Verify second wallpaper swap is <1 second when segmentation is cached",
+        "Cache expires after 24 hours or when storage limit is reached"
+      ],
+      "priority": "P1",
+      "passes": false
+    },
+    {
+      "id": "PIPE-006",
+      "category": "pipeline-backend",
+      "description": "Client-side composite fallback — for fast wallpaper swapping, perform the warp and composite in the browser using WebGL or Canvas 2D",
+      "steps": [
+        "After server returns wall masks and homography matrices, store them client-side",
+        "When the user selects a new wallpaper, perform tiling + warp + composite in-browser",
+        "Verify client-side rendering matches server-side output quality",
+        "Verify rendering completes in <500ms on a mid-range device",
+        "Fall back to server-side rendering if WebGL is unavailable"
+      ],
+      "priority": "P2",
+      "passes": false
+    },
+    {
+      "id": "PIPE-007",
+      "category": "pipeline-backend",
+      "description": "API rate limiting and abuse prevention — protect GPU endpoints from abuse",
+      "steps": [
+        "Implement per-IP rate limiting: max 20 segmentations per hour",
+        "Implement per-session rate limiting: max 100 composite renders per hour",
+        "Return 429 status with retry-after header when limits are hit",
+        "Verify legitimate rapid wallpaper browsing is not throttled"
+      ],
+      "priority": "P1",
+      "passes": false
+    },
+    {
+      "id": "REPEAT-001",
+      "category": "pattern-handling",
+      "description": "Straight-match repeat tiling — tile patterns where each strip aligns horizontally with the one beside it",
+      "steps": [
+        "Load a straight-match pattern tile image",
+        "Generate a tiled texture covering the wall area",
+        "Verify vertical seams are invisible",
+        "Verify horizontal repeat alignment is correct"
+      ],
+      "priority": "P0",
+      "passes": false
+    },
+    {
+      "id": "REPEAT-002",
+      "category": "pattern-handling",
+      "description": "Half-drop repeat tiling — tile patterns where every other strip is offset by half the repeat height",
+      "steps": [
+        "Load a half-drop pattern tile image with metadata indicating drop offset",
+        "Generate a half-drop tiled texture",
+        "Verify the diagonal alignment characteristic of half-drop repeats",
+        "Verify no visible seams or misalignment"
+      ],
+      "priority": "P1",
+      "passes": false
+    },
+    {
+      "id": "REPEAT-003",
+      "category": "pattern-handling",
+      "description": "Free-match / random repeat — tile patterns that do not require alignment between strips",
+      "steps": [
+        "Load a texture-style pattern (e.g., linen, concrete, abstract)",
+        "Tile without alignment constraints",
+        "Verify no visible seams using overlap blending at edges",
+        "Test with both small and large repeat sizes"
+      ],
+      "priority": "P1",
+      "passes": false
+    },
+    {
+      "id": "REPEAT-004",
+      "category": "pattern-handling",
+      "description": "Pattern metadata system — store repeat type, repeat dimensions (width × height in inches), and orientation for each wallpaper SKU",
+      "steps": [
+        "Define a JSON schema for pattern metadata: { repeatType, repeatWidth, repeatHeight, rollWidth }",
+        "Verify the tiling engine reads and applies these values correctly",
+        "Test with metadata specifying 21-inch wide, 24-inch repeat, half-drop",
+        "Verify a missing metadata field falls back to sensible defaults"
+      ],
+      "priority": "P1",
+      "passes": false
+    },
+    {
+      "id": "REPEAT-005",
+      "category": "pattern-handling",
+      "description": "Mural / non-repeating wallpaper support — handle large-format murals that span the entire wall without tiling",
+      "steps": [
+        "Load a full-wall mural image",
+        "Scale and warp it to cover the selected wall without tiling",
+        "Verify the mural stretches edge-to-edge with correct perspective",
+        "Verify aspect ratio is preserved (no distortion)",
+        "Test with panoramic murals on wide walls"
+      ],
+      "priority": "P1",
+      "passes": false
+    },
+    {
+      "id": "SHOPIFY-001",
+      "category": "shopify-integration",
+      "description": "Shopify app scaffold — create an embedded Shopify app using Next.js App Bridge for installation and authentication",
+      "steps": [
+        "Set up a Shopify app using the Next.js + Prisma boilerplate",
+        "Implement OAuth flow for merchant installation",
+        "Verify the app loads inside Shopify admin as an embedded iframe",
+        "Verify session tokens are validated on every API request"
+      ],
+      "priority": "P1",
+      "passes": false
+    },
+    {
+      "id": "SHOPIFY-002",
+      "category": "shopify-integration",
+      "description": "Product catalog sync — pull wallpaper products from the merchant's Shopify store and display them in the visualizer catalog",
+      "steps": [
+        "Use the Shopify Admin GraphQL API to fetch products tagged 'wallpaper'",
+        "Extract product images, titles, prices, and variant info",
+        "Display synced products in the visualizer's wallpaper catalog panel",
+        "Verify new products added in Shopify appear after a re-sync"
+      ],
+      "priority": "P1",
+      "passes": false
+    },
+    {
+      "id": "SHOPIFY-003",
+      "category": "shopify-integration",
+      "description": "Storefront widget embed — provide a 'Visualize in Your Room' button on the product page that opens the visualizer",
+      "steps": [
+        "Create a Shopify theme app extension with a product page block",
+        "The block renders a 'Visualize in Your Room' button",
+        "Clicking the button opens the visualizer in a modal or full-screen overlay",
+        "The current product's wallpaper pattern is pre-selected in the visualizer",
+        "Verify the widget works with Dawn, Prestige, and Impact themes"
+      ],
+      "priority": "P1",
+      "passes": false
+    },
+    {
+      "id": "SHOPIFY-004",
+      "category": "shopify-integration",
+      "description": "Add-to-cart from visualizer — user can add the visualized wallpaper directly to their Shopify cart from within the visualizer",
+      "steps": [
+        "Show product name, price, and variant selector inside the visualizer",
+        "Click 'Add to Cart' to add the product via Shopify Cart API",
+        "Verify the cart updates in the storefront header after adding",
+        "Verify the correct variant (color, size) is added"
+      ],
+      "priority": "P2",
+      "passes": false
+    },
+    {
+      "id": "SHOPIFY-005",
+      "category": "shopify-integration",
+      "description": "Roll quantity calculator — based on detected wall area, recommend how many rolls the customer needs",
+      "steps": [
+        "Calculate wall area from estimated wall dimensions",
+        "Divide by the coverage area per roll (accounting for pattern waste)",
+        "Display 'You need approximately X rolls' in the visualizer",
+        "Verify the recommendation accounts for half-drop waste factor",
+        "Allow the user to override wall dimensions manually"
+      ],
+      "priority": "P2",
+      "passes": false
+    },
+    {
+      "id": "SHOPIFY-006",
+      "category": "shopify-integration",
+      "description": "Sample order integration — allow users to order a wallpaper sample directly from the visualizer",
+      "steps": [
+        "Show a 'Order Sample' button alongside 'Add to Cart'",
+        "Add the sample variant to cart via Cart API",
+        "Verify the sample variant is correctly identified from product metafields",
+        "Verify the button is hidden if no sample variant exists"
+      ],
+      "priority": "P2",
+      "passes": false
+    },
+    {
+      "id": "PERF-001",
+      "category": "performance",
+      "description": "End-to-end latency under 8 seconds — from photo upload to first wallpaper preview should take no more than 8 seconds",
+      "steps": [
+        "Upload a 4000×3000 photo on a broadband connection",
+        "Measure total time from upload click to wallpaper displayed",
+        "Verify total time is under 8 seconds: ~2s upload + ~3s segmentation + ~2s composite + ~1s render",
+        "Test with 10 different photos and verify 90th percentile is under 8s"
+      ],
+      "priority": "P1",
+      "passes": false
+    },
+    {
+      "id": "PERF-002",
+      "category": "performance",
+      "description": "Wallpaper swap under 2 seconds — changing the wallpaper pattern after initial segmentation should be fast",
+      "steps": [
+        "After initial wallpaper is applied, select a different wallpaper",
+        "Verify the new pattern appears within 2 seconds",
+        "Verify segmentation is not re-run (only compositing)",
+        "Test swapping wallpapers 10 times rapidly without errors"
+      ],
+      "priority": "P1",
+      "passes": false
+    },
+    {
+      "id": "PERF-003",
+      "category": "performance",
+      "description": "Mobile performance — the visualizer runs smoothly on mid-range mobile devices",
+      "steps": [
+        "Test on an iPhone 12 / Pixel 6 equivalent device",
+        "Verify canvas rendering does not drop below 30fps during interactions",
+        "Verify memory usage stays under 300MB",
+        "Verify the page does not crash on devices with 4GB RAM"
+      ],
+      "priority": "P1",
+      "passes": false
+    },
+    {
+      "id": "PERF-004",
+      "category": "performance",
+      "description": "GPU endpoint cold start under 15 seconds — serverless GPU instances should spin up quickly",
+      "steps": [
+        "Trigger a segmentation request after the endpoint has been idle for 30+ minutes",
+        "Verify the response arrives within 15 seconds (including cold start)",
+        "Implement warm-keeping pings during business hours to avoid cold starts",
+        "Verify warm requests complete within the normal 3-second window"
+      ],
+      "priority": "P2",
+      "passes": false
+    },
+    {
+      "id": "QUALITY-001",
+      "category": "visual-quality",
+      "description": "Edge blending — wallpaper edges where they meet trim, ceiling, or floor should feather naturally rather than showing a hard digital cut",
+      "steps": [
+        "Apply wallpaper to a wall with visible baseboard and crown molding",
+        "Verify the wallpaper edge feathers 1–3 pixels at boundaries",
+        "Verify no hard aliased lines at the mask boundary",
+        "Compare with RoomVo reference outputs for quality parity"
+      ],
+      "priority": "P1",
+      "passes": false
+    },
+    {
+      "id": "QUALITY-002",
+      "category": "visual-quality",
+      "description": "Color accuracy — the wallpaper pattern colors in the composite should closely match the original pattern file under neutral lighting",
+      "steps": [
+        "Apply a solid-color wallpaper to a well-lit wall",
+        "Sample the color from the composite and compare to the source pattern RGB values",
+        "Verify delta-E (CIEDE2000) is under 5 for well-lit areas",
+        "Verify warm/cool lighting tints the wallpaper naturally without over-saturation"
+      ],
+      "priority": "P1",
+      "passes": false
+    },
+    {
+      "id": "QUALITY-003",
+      "category": "visual-quality",
+      "description": "No hallucinated geometry — the wallpaper should not warp around corners, curve unnaturally, or create impossible geometry",
+      "steps": [
+        "Apply wallpaper to a flat wall and verify all straight lines in the pattern remain straight",
+        "Test with geometric patterns (stripes, grids) that make distortion obvious",
+        "Verify pattern lines converge correctly at vanishing points",
+        "Test with wide-angle lens photos that have barrel distortion"
+      ],
+      "priority": "P1",
+      "passes": false
+    },
+    {
+      "id": "QUALITY-004",
+      "category": "visual-quality",
+      "description": "Consistent quality across room types — the visualizer produces good results in bedrooms, living rooms, kitchens, bathrooms, offices, and nurseries",
+      "steps": [
+        "Test with at least one photo from each room type",
+        "Verify wall detection works in kitchens (cabinets, backsplash complexity)",
+        "Verify bathrooms (mirrors, tiles, glass) do not confuse the segmenter",
+        "Verify offices with monitors and desks have correct occlusion"
+      ],
+      "priority": "P1",
+      "passes": false
+    },
+    {
+      "id": "QUALITY-005",
+      "category": "visual-quality",
+      "description": "Handles challenging lighting — the system produces acceptable results in low light, backlit, and mixed-lighting rooms",
+      "steps": [
+        "Test with a backlit room (bright window, dark walls)",
+        "Test with a dimly lit room (evening, warm lamp light)",
+        "Test with mixed lighting (daylight + incandescent)",
+        "Verify wallpaper is visible and colors are reasonable in all conditions",
+        "Verify shadow preservation works in low-contrast lighting"
+      ],
+      "priority": "P2",
+      "passes": false
+    },
+    {
+      "id": "DATA-001",
+      "category": "data-and-analytics",
+      "description": "Usage analytics — track key events: photo uploads, wall selections, wallpaper views, downloads, and add-to-cart",
+      "steps": [
+        "Implement event tracking via a lightweight analytics SDK (Plausible, PostHog, or GA4)",
+        "Fire events on: upload_photo, walls_detected, wallpaper_applied, wallpaper_swapped, download_result, add_to_cart",
+        "Verify events include product_id, session_id, and timestamp",
+        "Verify analytics load does not impact page performance (async, deferred)"
+      ],
+      "priority": "P2",
+      "passes": false
+    },
+    {
+      "id": "DATA-002",
+      "category": "data-and-analytics",
+      "description": "Merchant dashboard — show merchants aggregate stats on visualizer usage and conversion impact",
+      "steps": [
+        "Create a dashboard page in the Shopify admin embed showing: total sessions, photos uploaded, wallpapers previewed, add-to-cart events, conversion rate uplift",
+        "Show data for last 7 days, 30 days, and 90 days",
+        "Verify the data updates daily",
+        "Show top-5 most visualized products"
+      ],
+      "priority": "P2",
+      "passes": false
+    },
+    {
+      "id": "SEC-001",
+      "category": "security-and-privacy",
+      "description": "User photo privacy — uploaded photos are processed and deleted, never stored permanently without consent",
+      "steps": [
+        "Uploaded photos are stored in ephemeral storage with a 24-hour TTL",
+        "After processing, only the result image and cached masks are kept",
+        "Original photos are purged after session expiry",
+        "Verify no user photos appear in server logs or error reports",
+        "Verify EXIF/GPS data is stripped before any storage"
+      ],
+      "priority": "P0",
+      "passes": false
+    },
+    {
+      "id": "SEC-002",
+      "category": "security-and-privacy",
+      "description": "Input validation — reject malicious uploads and oversized files",
+      "steps": [
+        "Reject files over 30MB with a clear error message",
+        "Validate MIME type matches actual file content (not just extension)",
+        "Reject non-image files disguised as images",
+        "Sanitize filenames to prevent path traversal",
+        "Verify the API returns 400 for invalid inputs, not 500"
+      ],
+      "priority": "P0",
+      "passes": false
+    },
+    {
+      "id": "SEC-003",
+      "category": "security-and-privacy",
+      "description": "HTTPS and secure API communication — all data in transit is encrypted",
+      "steps": [
+        "Verify all API endpoints require HTTPS",
+        "Verify image uploads use signed URLs or authenticated endpoints",
+        "Verify no API keys or secrets are exposed in client-side code",
+        "Verify CORS is configured to allow only the merchant's storefront domain"
+      ],
+      "priority": "P0",
+      "passes": false
+    },
+    {
+      "id": "A11Y-001",
+      "category": "accessibility",
+      "description": "Keyboard navigation — all visualizer controls are accessible via keyboard",
+      "steps": [
+        "Tab through all controls: upload button, wall selection, catalog items, sliders, download",
+        "Verify focus indicators are visible on all interactive elements",
+        "Verify Enter/Space activates buttons and toggles",
+        "Verify Escape closes modals and overlays"
+      ],
+      "priority": "P2",
+      "passes": false
+    },
+    {
+      "id": "A11Y-002",
+      "category": "accessibility",
+      "description": "Screen reader support — provide meaningful ARIA labels for all interactive elements and status updates",
+      "steps": [
+        "Verify all buttons have descriptive aria-labels",
+        "Verify wall detection progress is announced via aria-live region",
+        "Verify wallpaper names are announced when selected",
+        "Test with VoiceOver (macOS/iOS) and NVDA (Windows)"
+      ],
+      "priority": "P2",
+      "passes": false
+    },
+    {
+      "id": "TEST-001",
+      "category": "testing",
+      "description": "CV pipeline integration tests — automated tests for the wall detection, homography, and composite pipeline",
+      "steps": [
+        "Create a test suite with 20 reference room photos and expected mask outputs",
+        "Run wall detection on each and compare IoU (Intersection over Union) against ground truth",
+        "Verify average IoU > 0.85 across the test set",
+        "Verify no test photo causes a pipeline crash or timeout"
+      ],
+      "priority": "P1",
+      "passes": false
+    },
+    {
+      "id": "TEST-002",
+      "category": "testing",
+      "description": "Visual regression tests — compare rendered outputs against baseline screenshots to catch quality regressions",
+      "steps": [
+        "Generate baseline composite images for 10 photo+wallpaper combinations",
+        "After code changes, re-render and compare pixel-by-pixel (SSIM > 0.95)",
+        "Flag any render that differs significantly from baseline for human review",
+        "Run as part of CI pipeline on every PR"
+      ],
+      "priority": "P2",
+      "passes": false
+    },
+    {
+      "id": "TEST-003",
+      "category": "testing",
+      "description": "End-to-end browser tests — automated Playwright tests for the full user flow",
+      "steps": [
+        "Write a Playwright test that uploads a photo, selects a wall, applies wallpaper, and downloads the result",
+        "Verify all steps complete without errors",
+        "Run on Chrome, Firefox, and Safari",
+        "Run on mobile viewport sizes"
+      ],
+      "priority": "P2",
+      "passes": false
+    }
+  ],
+  "summary": {
+    "total_features": 52,
+    "by_category": {
+      "core-cv": 10,
+      "user-interface": 14,
+      "pipeline-backend": 7,
+      "pattern-handling": 5,
+      "shopify-integration": 6,
+      "performance": 4,
+      "visual-quality": 5,
+      "data-and-analytics": 2,
+      "security-and-privacy": 3,
+      "accessibility": 2,
+      "testing": 3
+    },
+    "by_priority": {
+      "P0": 14,
+      "P1": 24,
+      "P2": 14
+    }
+  }
+}

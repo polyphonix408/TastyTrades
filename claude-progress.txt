@@ -1,0 +1,42 @@
+=== Session 1 — Initializer Agent — 2026-03-18 ===
+
+PROJECT: PatternMockup — Wallpaper Room Visualizer
+GOAL: Recreate RoomVo-style wallpaper visualization using real user photos.
+
+COMPLETED:
+- Generated project scaffolding (monorepo: Next.js frontend + FastAPI backend + Shopify integration)
+- feature_list.json contains 52 features across 11 categories, all marked as "passes": false
+- Created init.sh startup script
+- Initialized git repository with initial commit
+- Created stub files for all major components
+
+ARCHITECTURE DECISIONS:
+- Monorepo structure with frontend/ and backend/ directories
+- SAM 2 for wall segmentation, DepthAnything V2 for depth-based occlusion refinement
+- FastAPI backend handles all GPU-intensive CV work; Next.js frontend handles UI and proxies API calls
+- Client-side WebGL/Canvas composite engine for fast wallpaper swapping after initial server-side segmentation
+- Pattern tiling supports straight-match, half-drop, free-match, and mural types
+- INFERENCE_MODE=local uses PyTorch MPS (Apple Silicon GPU) — default for development on M4 MacBook Pro
+- INFERENCE_MODE=api uses HF Inference Endpoints or Replicate — for production deployment
+- MODEL_SIZE=small uses sam2-hiera-small + Depth-Anything-V2-Small — default for dev (fast, light)
+- MODEL_SIZE=large uses sam2-hiera-large + Depth-Anything-V2-Large — for production quality
+- HF_TOKEN required for model weight downloads (even in local mode) and for api mode inference
+- .env.example documents all required vars; .env.local holds actual secrets and is gitignored
+
+PRIORITY ORDER FOR CODING AGENTS:
+Work on features in this order:
+1. P0 core-cv features (CORE-001 through CORE-007) — the CV pipeline is the foundation
+2. P0 pipeline-backend features (PIPE-001, PIPE-002, PIPE-004) — expose the pipeline as API endpoints
+3. P0 user-interface features (UI-001, UI-003, UI-004, UI-005) — basic upload + wall select + catalog + preview
+4. P0 pattern-handling (REPEAT-001) — straight-match tiling
+5. P0 security features (SEC-001, SEC-002, SEC-003) — input validation and privacy
+6. P1 features by category, starting with core-cv, then pipeline, then UI
+7. P2 features last
+
+NEXT SESSION SHOULD:
+- Start the dev server with init.sh
+- Verify the project compiles and runs (even if pages are empty stubs)
+- Begin implementing CORE-001: Wall surface detection using SAM 2
+
+KNOWN ISSUES:
+- None yet — this is the initial scaffolding session.

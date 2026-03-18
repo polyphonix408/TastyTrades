@@ -1,0 +1,49 @@
+# Environment
+.env.local
+.env*.local
+
+# Dependencies
+node_modules/
+frontend/node_modules/
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+env/
+
+# Next.js
+frontend/.next/
+frontend/out/
+
+# Build
+dist/
+build/
+*.egg-info/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Model weights (downloaded to cache)
+*.pt
+*.pth
+*.bin
+*.safetensors
+
+# Test outputs
+backend/tests/fixtures/output/
+
+# Logs
+*.log
+logs/
+!logs/.gitkeep
+
+# PIDs (runtime server process IDs)
+pids/*.pid
