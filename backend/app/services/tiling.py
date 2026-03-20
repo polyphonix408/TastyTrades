@@ -47,9 +47,13 @@ def generate_tiled_texture(
     if repeat_type == "mural":
         return tile_mural(pattern_rgb, wall_width_px, wall_height_px)
 
-    # Calculate tile size in pixels from real-world dimensions
+    # Tile width from real-world repeat width. Height is derived from the source
+    # image's natural aspect ratio — the image is the authoritative source for
+    # tile proportions. repeat_height_inches defaults to 21 (square) and would
+    # distort non-square patterns if used directly.
     tile_w = max(4, int(round(repeat_width_inches * pixels_per_inch)))
-    tile_h = max(4, int(round(repeat_height_inches * pixels_per_inch)))
+    src_h, src_w = pattern_rgb.shape[:2]
+    tile_h = max(4, int(round(tile_w * src_h / src_w)))
 
     # Resize pattern to target tile size
     tile = cv2.resize(pattern_rgb, (tile_w, tile_h), interpolation=cv2.INTER_LANCZOS4)

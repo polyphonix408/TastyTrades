@@ -58,7 +58,7 @@ function inferRepeatType(tags: string[]): RepeatType {
   if (lower.some((t) => t.includes("straight"))) return "straight";
   if (lower.some((t) => t.includes("free-match") || t.includes("free match"))) return "free-match";
   if (lower.some((t) => t === "mural")) return "mural";
-  return "half-drop";
+  return "straight"; // all standard patterns use straight (full-drop) tiling
 }
 
 function inferRepeatDimension(tags: string[], key: "width" | "height", fallback: number): number {
