@@ -107,21 +107,12 @@ export async function estimateDepth(imageFile: File): Promise<string> {
 
 /**
  * Rasterize any image URL (including SVG data URLs) to a PNG data URL.
- *
- * cv2.imdecode on the backend cannot handle SVG, so we must convert to a
- * raster format before sending to /api/composite. We draw the image onto a
- * temporary canvas and export as PNG.
- *
- * The output is always 512×512 px which gives the tiling engine enough
- * resolution for a single pattern repeat.
+ * Preserves natural aspect ratio, downscaling to maxSize on the longest edge.
  */
-async function rasterizeImageUrl(url: string, maxSize = 512): Promise<string> {
+export async function rasterizeImageUrl(url: string, maxSize = 512): Promise<string> {
   return new Promise((resolve, reject) => {
     const img = new Image();
     img.onload = () => {
-      // Preserve the natural aspect ratio — squashing to a fixed square distorts
-      // non-square pattern tiles, which the tiling engine then double-distorts
-      // when it resizes to the correct repeat dimensions.
       const naturalW = img.naturalWidth || maxSize;
       const naturalH = img.naturalHeight || maxSize;
       const scale = Math.min(1, maxSize / Math.max(naturalW, naturalH));
@@ -139,6 +130,63 @@ async function rasterizeImageUrl(url: string, maxSize = 512): Promise<string> {
 }
 
 /**
+ * Rasterize an SVG data URL to a PNG sized for segmentation.
+ * Scales UP to at least 1000px on the longest edge so the backend's
+ * minimum-dimension check (480px) always passes.
+ */
+export async function rasterizeSvgForSegmentation(dataUrl: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const nW = img.naturalWidth || 400;
+      const nH = img.naturalHeight || 300;
+      // Ensure the longest edge is at least 1000px
+      const targetLong = Math.max(nW, nH, 1000);
+      const scale = targetLong / Math.max(nW, nH);
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.round(nW * scale);
+      canvas.height = Math.round(nH * scale);
+      const ctx = canvas.getContext("2d");
+      if (!ctx) { reject(new Error("Canvas 2D not available")); return; }
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      resolve(canvas.toDataURL("image/png"));
+    };
+    img.onerror = () => reject(new Error("Failed to rasterize SVG demo room"));
+    img.src = dataUrl;
+  });
+}
+
+/**
+ * Resize an image data URL to exact pixel dimensions using a canvas.
+ * Used to align the composite image with the segmentation homography coordinates —
+ * both must be in the same pixel space or the warp produces wrong results.
+ */
+async function resizeImageDataUrl(
+  dataUrl: string,
+  targetWidth: number,
+  targetHeight: number,
+): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      if (img.naturalWidth === targetWidth && img.naturalHeight === targetHeight) {
+        resolve(dataUrl);
+        return;
+      }
+      const canvas = document.createElement("canvas");
+      canvas.width = targetWidth;
+      canvas.height = targetHeight;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) { reject(new Error("Canvas 2D not available")); return; }
+      ctx.drawImage(img, 0, 0, targetWidth, targetHeight);
+      resolve(canvas.toDataURL("image/jpeg", 0.92));
+    };
+    img.onerror = () => reject(new Error("Failed to resize image for composite"));
+    img.src = dataUrl;
+  });
+}
+
+/**
  * Request a composite render: warp wallpaper onto walls.
  * Sends selected wall data + pattern tile to the backend.
  *
@@ -148,6 +196,15 @@ async function rasterizeImageUrl(url: string, maxSize = 512): Promise<string> {
 export async function renderComposite(
   request: CompositeRequest
 ): Promise<CompositeResult> {
+  const [segWidth, segHeight] = request.imageSize;
+
+  // Critical: resize original image to match segmentation dimensions.
+  // Homography matrices are in segmentation-space pixel coordinates.
+  // If the original file is larger (e.g. a 4032px phone photo preprocessed to 2048px),
+  // applying the homography to the full-res image shifts the warp to the wrong region
+  // and BORDER_REPLICATE fills the wall with edge pixels — appearing as a solid color.
+  const imageForComposite = await resizeImageDataUrl(request.image, segWidth, segHeight);
+
   // Rasterize all pattern tiles to PNG in parallel
   const wallIds = request.walls.map((w) => w.id);
   const rasterized = await Promise.all(
@@ -156,11 +213,17 @@ export async function renderComposite(
   const rasterizedSelections: Record<string, string> = {};
   wallIds.forEach((id, i) => { rasterizedSelections[id] = rasterized[i]; });
 
+  // Estimate pixels-per-inch from image width.
+  // Assume the image captures ~12 feet (144 inches) of room width — gives ~14 PPI
+  // at 2048px. This keeps a 21" wallpaper repeat at ~294px, showing ~7 tiles across
+  // a full wall. Much better than the old hardcoded 40 PPI (= 840px tiles, only 1 repeat visible).
+  const pixels_per_inch = Math.max(6, Math.round(segWidth / 144));
+
   // Build the backend request format (snake_case)
   const backendRequest = {
-    original_image: request.image,
-    image_width: request.imageSize[0],
-    image_height: request.imageSize[1],
+    original_image: imageForComposite,
+    image_width: segWidth,
+    image_height: segHeight,
     walls: request.walls.map((wall) => ({
       wall_id: wall.id,
       mask_data_url: wall.maskDataUrl,
@@ -174,7 +237,7 @@ export async function renderComposite(
         roll_width: request.patternMetadata[wall.id]?.rollWidth ?? 20.5,
       },
     })),
-    pixels_per_inch: 40.0,
+    pixels_per_inch,
   };
 
   const response = await fetch("/api/composite", {

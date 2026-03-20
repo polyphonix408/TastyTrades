@@ -24,7 +24,7 @@ def render_composite(
     wall_masks: dict[str, np.ndarray],        # wall_id -> binary mask
     homographies: dict[str, np.ndarray],      # wall_id -> 3x3 homography
     depth_map: np.ndarray | None = None,
-    shading_strength: float = 0.6,
+    shading_strength: float = 0.3,
 ) -> np.ndarray:
     """
     Composite wallpaper onto walls in the original room photo.

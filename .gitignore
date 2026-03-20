@@ -50,3 +50,11 @@ pids/*.pid
 
 # Claude Code internal config
 .claude/
+frontend/data/products.csv
+
+# Playwright MCP local config
+.playwright-mcp/
+
+# Test composite outputs
+composite-result.png
+real-room-composite.png

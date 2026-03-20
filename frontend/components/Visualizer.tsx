@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { VisualizerState, WallpaperProduct } from "@/lib/types";
-import { segmentWalls, renderComposite } from "@/lib/api";
+import { segmentWalls, renderComposite, rasterizeSvgForSegmentation } from "@/lib/api";
 import PhotoUpload from "./PhotoUpload";
 import WallSelector from "./WallSelector";
 import CatalogPanel from "./CatalogPanel";
@@ -218,17 +218,19 @@ export default function Visualizer() {
     setZoomScale(1);
   }, []);
 
-  // UI-002: Demo room selection — converts SVG data URL to a File-like Blob,
+  // UI-002: Demo room selection — rasterizes SVG to PNG (backend cannot decode SVG),
   // then runs through the same handlePhotoUpload flow.
   const handleDemoRoomSelect = useCallback(
     async (dataUrl: string, label: string) => {
-      // Convert SVG data URL → Blob → File
-      const res = await fetch(dataUrl);
+      // Rasterize SVG → PNG: Pillow/cv2 on the backend cannot read SVG.
+      // Also scales up to ≥1000px so the 480px minimum-dimension check passes.
+      const pngDataUrl = await rasterizeSvgForSegmentation(dataUrl);
+      const res = await fetch(pngDataUrl);
       const blob = await res.blob();
-      // Create a File so it's treated identically to an uploaded image
-      const file = new File([blob], `${label.replace(/\s+/g, "-").toLowerCase()}.svg`, {
-        type: blob.type || "image/svg+xml",
+      const file = new File([blob], `${label.replace(/\s+/g, "-").toLowerCase()}.png`, {
+        type: "image/png",
       });
+      // Keep the original SVG as the visual preview; send the rasterized PNG to the backend
       await handlePhotoUpload(file, dataUrl);
     },
     [handlePhotoUpload]
