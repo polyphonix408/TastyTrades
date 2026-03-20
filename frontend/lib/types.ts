@@ -55,6 +55,8 @@ export interface WallpaperProduct {
 export interface CompositeRequest {
   /** Original room photo as base64 */
   image: string;
+  /** Original image dimensions [width, height] */
+  imageSize: [number, number];
   /** Wall selections: wall ID -> wallpaper pattern tile URL */
   wallSelections: Record<string, string>;
   /** Wall masks and homography data */

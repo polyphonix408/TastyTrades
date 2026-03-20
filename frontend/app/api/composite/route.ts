@@ -5,16 +5,35 @@ const BACKEND_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 /**
  * POST /api/composite
  * Proxy to FastAPI backend: warp + blend + composite wallpaper onto walls.
- * Accepts wall masks, homography data, and pattern tile.
+ * Accepts JSON body with wall masks, homography data, and pattern tile data URLs.
+ *
+ * SEC-003: HTTPS is handled at the reverse-proxy layer in production.
  */
 export async function POST(request: NextRequest) {
-  // TODO: Implement proxy to backend /api/composite
-  // 1. Forward masks, pattern image, and homography data to FastAPI
-  // 2. Return the composited image (JPEG)
-  // 3. Handle errors and timeouts
+  try {
+    const body = await request.json();
 
-  return NextResponse.json(
-    { error: "Not implemented — composite endpoint stub" },
-    { status: 501 }
-  );
+    const backendResponse = await fetch(`${BACKEND_URL}/api/composite`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+
+    if (!backendResponse.ok) {
+      const errorText = await backendResponse.text();
+      return NextResponse.json(
+        { error: `Backend error: ${errorText}` },
+        { status: backendResponse.status }
+      );
+    }
+
+    const data = await backendResponse.json();
+    return NextResponse.json(data);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Unknown error";
+    return NextResponse.json(
+      { error: `Composite proxy failed: ${message}` },
+      { status: 502 }
+    );
+  }
 }

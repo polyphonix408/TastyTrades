@@ -53,7 +53,13 @@ export default function ComparisonSlider({ before, after }: ComparisonSliderProp
           src={before}
           alt="Original room"
           className="w-full h-auto block"
-          style={{ width: `${100 / (sliderPosition / 100)}%`, maxWidth: "none" }}
+          style={{
+            // Stretch the "before" image to fill its clipped container so it stays
+            // pixel-aligned with the "after" image beneath it.
+            // Guard against divide-by-zero when sliderPosition is 0.
+            width: sliderPosition > 0 ? `${100 / (sliderPosition / 100)}%` : "100%",
+            maxWidth: "none",
+          }}
         />
       </div>
 

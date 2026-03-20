@@ -12,8 +12,11 @@ Responsibilities:
 - Strip EXIF data from output images for privacy
 """
 import io
-from PIL import Image, ExifTags
+from PIL import Image, ImageOps
 import numpy as np
+
+
+ALLOWED_FORMATS = {"JPEG", "PNG", "HEIF", "HEIC", "WEBP"}
 
 
 class ImageValidationError(ValueError):
@@ -35,16 +38,61 @@ def preprocess_image(
     Raises:
         ImageValidationError: if the image fails validation
     """
-    # TODO: Implement — PIPE-001
-    # 1. Validate file size (reject > max_file_size_mb)
-    # 2. Open with Pillow and validate format (JPG, PNG, HEIC)
-    # 3. Validate dimensions (reject < 480px)
-    # 4. Auto-rotate based on EXIF orientation
-    # 5. Resize to max_dimension on longest edge
-    # 6. Strip all EXIF data (save without EXIF)
-    # 7. Return as numpy RGB array
+    # 1. Validate file size
+    size_mb = len(image_bytes) / (1024 * 1024)
+    if size_mb > max_file_size_mb:
+        raise ImageValidationError(
+            f"File too large: {size_mb:.1f} MB (max {max_file_size_mb} MB)"
+        )
 
-    raise NotImplementedError("preprocess_image not yet implemented")
+    # 2. Open with Pillow and validate format
+    try:
+        image = Image.open(io.BytesIO(image_bytes))
+        image.verify()  # Verify it's not corrupt
+    except Exception as e:
+        raise ImageValidationError(f"Cannot open image: {e}")
+
+    # Re-open after verify() (verify() closes the file handle)
+    try:
+        image = Image.open(io.BytesIO(image_bytes))
+    except Exception as e:
+        raise ImageValidationError(f"Cannot re-open image: {e}")
+
+    fmt = (image.format or "").upper()
+    if fmt and fmt not in ALLOWED_FORMATS:
+        raise ImageValidationError(
+            f"Unsupported format: {fmt}. Accepted: JPEG, PNG, HEIC, WebP"
+        )
+
+    # 3. Validate minimum dimensions
+    w, h = image.size
+    if min(w, h) < 480:
+        raise ImageValidationError(
+            f"Image too small: {w}×{h} px (minimum 480px on shortest edge)"
+        )
+
+    # 4. Auto-rotate based on EXIF orientation
+    image = auto_rotate_from_exif(image)
+
+    # 5. Resize to max_dimension on longest edge
+    w, h = image.size
+    if max(w, h) > max_dimension:
+        if w >= h:
+            new_w = max_dimension
+            new_h = max(1, int(round(h * max_dimension / w)))
+        else:
+            new_h = max_dimension
+            new_w = max(1, int(round(w * max_dimension / h)))
+        image = image.resize((new_w, new_h), Image.LANCZOS)
+
+    # 6. Strip EXIF data for privacy
+    image = strip_exif(image)
+
+    # 7. Convert to RGB numpy array
+    if image.mode != "RGB":
+        image = image.convert("RGB")
+
+    return np.array(image, dtype=np.uint8)
 
 
 def strip_exif(image: Image.Image) -> Image.Image:
@@ -52,11 +100,13 @@ def strip_exif(image: Image.Image) -> Image.Image:
     Return a copy of the image with all EXIF/metadata stripped.
     Required for user privacy (SEC-001).
     """
-    # TODO: Implement EXIF stripping
-    raise NotImplementedError("strip_exif not yet implemented")
+    # Convert through numpy to drop all metadata (no EXIF, ICC profile, etc.)
+    return Image.fromarray(np.array(image))
 
 
 def auto_rotate_from_exif(image: Image.Image) -> Image.Image:
     """Apply EXIF orientation tag to correctly orient the image."""
-    # TODO: Implement EXIF auto-rotation
-    raise NotImplementedError("auto_rotate_from_exif not yet implemented")
+    try:
+        return ImageOps.exif_transpose(image)
+    except Exception:
+        return image
