@@ -1,1 +1,0 @@
-# PatternMockup FastAPI backend
