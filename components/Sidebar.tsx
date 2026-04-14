@@ -10,7 +10,9 @@ import {
   TrendingUp,
   Briefcase,
   LayoutDashboard,
+  BookOpen,
 } from 'lucide-react';
+import AuthStatus from './AuthStatus';
 
 const navItems = [
   { href: '/', label: 'Dashboard', icon: LayoutDashboard },
@@ -20,6 +22,7 @@ const navItems = [
   { href: '/simulator', label: 'Monte Carlo', icon: Activity },
   { href: '/volatility', label: 'Volatility Lab', icon: TrendingUp },
   { href: '/positions', label: 'Positions', icon: Briefcase },
+  { href: '/journal', label: 'Trade Journal', icon: BookOpen },
 ];
 
 export default function Sidebar() {
@@ -62,8 +65,13 @@ export default function Sidebar() {
         })}
       </nav>
 
+      {/* TastyTrade Connection */}
+      <div className="border-t border-slate-700/60">
+        <AuthStatus />
+      </div>
+
       {/* Footer */}
-      <div className="px-6 py-4 border-t border-slate-700/60">
+      <div className="px-6 py-3 border-t border-slate-700/60">
         <p className="text-[10px] text-slate-600 uppercase tracking-wider">
           All calculations are theoretical
         </p>

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useMemo, useCallback } from 'react';
+import { useState, useMemo, useCallback, useEffect } from 'react';
 import { OptionLeg } from '@/lib/types';
 import {
   strategyPayoffAtExpiry,
@@ -14,7 +14,12 @@ import LegBuilder, { createDefaultLeg } from '@/components/LegBuilder';
 import PayoffChart from '@/components/PayoffChart';
 import GreeksChart from '@/components/GreeksChart';
 import GreeksDisplay from '@/components/GreeksDisplay';
-import { formatCurrency, linspace } from '@/lib/utils';
+import SymbolSearch from '@/components/SymbolSearch';
+import OptionChainPicker from '@/components/OptionChainPicker';
+import { useAuth } from '@/lib/auth-context';
+import { useMarketMetrics, useQuote } from '@/lib/hooks/use-tastytrade';
+import { formatCurrency, linspace, generateId } from '@/lib/utils';
+import { ChevronRight } from 'lucide-react';
 
 export default function StrategyPage() {
   const [spotPrice, setSpotPrice] = useState(100);
@@ -24,6 +29,44 @@ export default function StrategyPage() {
   const [legs, setLegs] = useState<OptionLeg[]>([]);
   const [selectedTemplate, setSelectedTemplate] = useState('');
   const [activeTab, setActiveTab] = useState<'payoff' | 'greeks'>('payoff');
+  const [ticker, setTicker] = useState<string | null>(null);
+  const [showChain, setShowChain] = useState(false);
+  const { isConnected } = useAuth();
+  const { metrics } = useMarketMetrics(ticker ? [ticker] : []);
+  const { price: livePrice, name: tickerName } = useQuote(ticker);
+
+  const handleTickerSelect = useCallback((symbol: string) => {
+    setTicker(symbol);
+    setShowChain(true);
+  }, []);
+
+  const handleChainSelect = useCallback((opt: any) => {
+    const leg: OptionLeg = {
+      id: generateId(),
+      type: opt.type,
+      direction: opt.direction,
+      strike: opt.strike,
+      premium: parseFloat(opt.premium.toFixed(2)),
+      quantity: 1,
+      iv: parseFloat((opt.iv * 100).toFixed(1)),
+      dte: opt.dte,
+    };
+    setLegs((prev) => [...prev, leg]);
+    setSelectedTemplate('');
+  }, []);
+
+  // Auto-update spot price and IV when ticker changes
+  useEffect(() => {
+    if (livePrice && livePrice > 0) {
+      setSpotPrice(parseFloat(livePrice.toFixed(2)));
+    }
+  }, [livePrice]);
+
+  useEffect(() => {
+    if (metrics.length > 0 && metrics[0].impliedVolatilityIndex > 0) {
+      setBaseIV(parseFloat((metrics[0].impliedVolatilityIndex * 100).toFixed(1)));
+    }
+  }, [metrics]);
 
   const applyTemplate = useCallback(
     (name: string) => {
@@ -92,6 +135,44 @@ export default function StrategyPage() {
       <p className="text-slate-400 text-sm mb-8">
         Build multi-leg options strategies. Choose a template or build from scratch.
       </p>
+
+      {/* Ticker Search */}
+      {isConnected && (
+        <div className="bg-slate-900/60 border border-slate-800 rounded-xl p-5 mb-6">
+          <div className="flex items-center gap-4">
+            <div className="flex-1 max-w-sm">
+              <label className="block text-xs text-slate-400 mb-1.5">Load from real ticker</label>
+              <SymbolSearch onSelect={handleTickerSelect} placeholder="Search ticker (e.g. AAPL, SPY)..." />
+            </div>
+            {ticker && (
+              <div className="pt-5">
+                <span className="text-sm font-semibold text-blue-400">{ticker}</span>
+                {livePrice && <span className="text-sm text-white ml-2">${livePrice.toFixed(2)}</span>}
+                {metrics.length > 0 && metrics[0].impliedVolatilityIndex > 0 && (
+                  <span className="text-xs text-slate-500 ml-2">
+                    IV: {(metrics[0].impliedVolatilityIndex * 100).toFixed(1)}%
+                  </span>
+                )}
+                {tickerName && <div className="text-[10px] text-slate-600 mt-0.5">{tickerName}</div>}
+              </div>
+            )}
+          </div>
+          {showChain && ticker && (
+            <div className="mt-4 pt-4 border-t border-slate-700/50">
+              <div className="flex items-center justify-between mb-2">
+                <p className="text-xs text-slate-400">Click options to add them as legs to your strategy</p>
+                <button onClick={() => setShowChain(false)} className="text-xs text-slate-500 hover:text-slate-300">Hide chain</button>
+              </div>
+              <OptionChainPicker symbol={ticker} onSelectOption={handleChainSelect} spotPrice={spotPrice} />
+            </div>
+          )}
+          {ticker && !showChain && (
+            <button onClick={() => setShowChain(true)} className="mt-2 text-xs text-blue-400 hover:text-blue-300 flex items-center gap-1">
+              <ChevronRight size={12} /> Show option chain
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Top Controls */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">

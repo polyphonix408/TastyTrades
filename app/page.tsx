@@ -1,3 +1,5 @@
+'use client';
+
 import Link from 'next/link';
 import {
   Calculator,
@@ -6,7 +8,11 @@ import {
   Activity,
   TrendingUp,
   Briefcase,
+  BookOpen,
 } from 'lucide-react';
+import { useAuth } from '@/lib/auth-context';
+import { useBalance } from '@/lib/hooks/use-tastytrade';
+import { formatCurrency } from '@/lib/utils';
 
 const tools = [
   {
@@ -53,9 +59,17 @@ const tools = [
     href: '/positions',
     title: 'Position Manager',
     description:
-      'Track open positions with live portfolio Greeks. View aggregate risk and individual position P/L. Data saved locally.',
+      'Track open positions with synced TastyTrade data or manual entry. View aggregate portfolio Greeks and live P/L.',
     icon: Briefcase,
     color: 'rose',
+  },
+  {
+    href: '/journal',
+    title: 'Trade Journal',
+    description:
+      'Log closed trades, track realized P/L, win rate, profit factor, and build your equity curve over time.',
+    icon: BookOpen,
+    color: 'indigo',
   },
 ];
 
@@ -66,13 +80,17 @@ const colorMap: Record<string, { bg: string; border: string; text: string; icon:
   amber:  { bg: 'bg-amber-500/5',  border: 'border-amber-500/20',  text: 'text-amber-400',  icon: 'bg-amber-500/15' },
   green:  { bg: 'bg-green-500/5',  border: 'border-green-500/20',  text: 'text-green-400',  icon: 'bg-green-500/15' },
   rose:   { bg: 'bg-rose-500/5',   border: 'border-rose-500/20',   text: 'text-rose-400',   icon: 'bg-rose-500/15' },
+  indigo: { bg: 'bg-indigo-500/5', border: 'border-indigo-500/20', text: 'text-indigo-400', icon: 'bg-indigo-500/15' },
 };
 
 export default function DashboardPage() {
+  const { isConnected, userName } = useAuth();
+  const { balance } = useBalance();
+
   return (
     <div>
       {/* Header */}
-      <div className="mb-10">
+      <div className="mb-8">
         <h1 className="text-3xl font-bold text-white tracking-tight">
           Options<span className="text-blue-400">Lab</span>
         </h1>
@@ -80,6 +98,49 @@ export default function DashboardPage() {
           Your comprehensive options analysis toolkit. Choose a tool to get started.
         </p>
       </div>
+
+      {/* Account Summary (when connected) */}
+      {isConnected && balance && (
+        <div className="bg-slate-900/60 border border-slate-800 rounded-xl p-5 mb-6">
+          <div className="flex items-center justify-between mb-3">
+            <h2 className="text-sm font-semibold text-slate-300 uppercase tracking-wider">
+              TastyTrade Account
+            </h2>
+            <span className="text-xs text-emerald-400 flex items-center gap-1.5">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+              Connected as {userName}
+            </span>
+          </div>
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+            <div>
+              <div className="text-[11px] text-slate-500 uppercase">Net Liq</div>
+              <div className="text-xl font-semibold text-white mt-0.5">
+                {formatCurrency(balance.netLiquidatingValue)}
+              </div>
+            </div>
+            <div>
+              <div className="text-[11px] text-slate-500 uppercase">Buying Power</div>
+              <div className="text-xl font-semibold text-white mt-0.5">
+                {formatCurrency(balance.equityBuyingPower)}
+              </div>
+            </div>
+            <div>
+              <div className="text-[11px] text-slate-500 uppercase">Cash Balance</div>
+              <div className="text-xl font-semibold text-white mt-0.5">
+                {formatCurrency(balance.cashBalance)}
+              </div>
+            </div>
+            <div>
+              <div className="text-[11px] text-slate-500 uppercase">Today's P/L</div>
+              <div className={`text-xl font-semibold mt-0.5 ${
+                balance.closedPl >= 0 ? 'text-emerald-400' : 'text-red-400'
+              }`}>
+                {balance.closedPl >= 0 ? '+' : ''}{formatCurrency(balance.closedPl)}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Tool Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
